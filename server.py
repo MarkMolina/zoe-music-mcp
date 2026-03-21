@@ -15,9 +15,9 @@ mcp = FastMCP(
     "Zoe Music Control",
     instructions=(
         "Control music playback, speakers, and browsing on the home audio system. "
-        "Music plays through AirPlay 2 speakers (HomePod, Audio Pro C20 stereo pairs). "
-        "Use search or playlists to find music, then play it. "
-        "Speaker groups can be activated/deactivated independently."
+        "Music plays through AirPlay 2 speakers (HomePod, Audio Pro C20 stereo pairs) "
+        "organized into zones. Use search or playlists to find music, then play it. "
+        "Select a zone first, then control playback and volume within that zone."
     ),
 )
 
@@ -31,7 +31,7 @@ def _client() -> httpx.AsyncClient:
 
 @mcp.tool()
 async def get_now_playing() -> dict:
-    """Get the currently playing track, artist, album, progress, and playback state."""
+    """Get the currently playing track, artist, album, progress, playback state, and which zone is playing."""
     async with _client() as client:
         r = await client.get("/api/v1/playback/now-playing")
         r.raise_for_status()
@@ -39,18 +39,18 @@ async def get_now_playing() -> dict:
 
 
 @mcp.tool()
-async def play_music(uri: str = "", group: str | None = None) -> dict:
+async def play_music(uri: str = "", zone_id: str | None = None) -> dict:
     """Play a track or resume playback.
 
     Args:
         uri: Spotify/MA URI to play (e.g. from search results). Leave empty to resume.
-        group: Speaker group ID to play on. Omit to use the currently active speaker.
+        zone_id: Zone ID to play on. Omit to use the currently selected zone.
     """
     body = {}
     if uri:
         body["uri"] = uri
-    if group:
-        body["group"] = group
+    if zone_id:
+        body["zone_id"] = zone_id
     async with _client() as client:
         r = await client.post("/api/v1/playback/play", json=body)
         r.raise_for_status()
@@ -88,53 +88,73 @@ async def previous_track() -> dict:
 
 
 @mcp.tool()
-async def set_volume(group: str, level: int) -> dict:
-    """Set the volume for a speaker group.
+async def set_speaker_volume(speaker_name: str, level: int) -> dict:
+    """Set the volume for an individual speaker (or stereo pair).
 
     Args:
-        group: Speaker group ID (get from list_speakers).
+        speaker_name: Logical speaker name (get from get_zone_speakers).
         level: Volume level from 0 to 100.
     """
     async with _client() as client:
-        r = await client.post("/api/v1/volume", json={"group": group, "level": level})
-        r.raise_for_status()
-        return r.json()
-
-
-# --- Speakers ---
-
-
-@mcp.tool()
-async def list_speakers() -> dict:
-    """List all speaker groups with their status, volume, and individual speakers."""
-    async with _client() as client:
-        r = await client.get("/api/v1/speakers")
+        r = await client.post(
+            "/api/v1/volume/speaker",
+            json={"speaker_name": speaker_name, "level": level},
+        )
         r.raise_for_status()
         return r.json()
 
 
 @mcp.tool()
-async def activate_speakers(group_id: str) -> dict:
-    """Activate a speaker group so it joins playback.
+async def set_master_volume(zone_id: str, level: int) -> dict:
+    """Set the master volume for an entire zone (adjusts all speakers proportionally).
 
     Args:
-        group_id: The speaker group ID, or "all" to activate everything.
+        zone_id: Zone ID (get from list_zones).
+        level: Target average volume level from 0 to 100.
     """
     async with _client() as client:
-        r = await client.post(f"/api/v1/speakers/group/{group_id}/activate")
+        r = await client.post(
+            "/api/v1/volume/master",
+            json={"zone_id": zone_id, "level": level},
+        )
+        r.raise_for_status()
+        return r.json()
+
+
+# --- Zones ---
+
+
+@mcp.tool()
+async def list_zones() -> dict:
+    """List all available zones and which zone is currently selected."""
+    async with _client() as client:
+        r = await client.get("/api/v1/zones")
         r.raise_for_status()
         return r.json()
 
 
 @mcp.tool()
-async def deactivate_speakers(group_id: str) -> dict:
-    """Deactivate a speaker group (stops playback on those speakers).
+async def select_zone(zone_id: str) -> dict:
+    """Select a zone as the active playback target.
 
     Args:
-        group_id: The speaker group ID, or "all" to deactivate everything.
+        zone_id: The zone ID to select (from list_zones).
     """
     async with _client() as client:
-        r = await client.post(f"/api/v1/speakers/group/{group_id}/deactivate")
+        r = await client.post("/api/v1/zones/select", json={"zone_id": zone_id})
+        r.raise_for_status()
+        return r.json()
+
+
+@mcp.tool()
+async def get_zone_speakers(zone_id: str) -> dict:
+    """Get the speakers in a zone with their current volumes.
+
+    Args:
+        zone_id: The zone ID (from list_zones).
+    """
+    async with _client() as client:
+        r = await client.get(f"/api/v1/zones/{zone_id}/speakers")
         r.raise_for_status()
         return r.json()
 
@@ -221,6 +241,15 @@ async def get_recently_played() -> list:
 
 
 # --- Status ---
+
+
+@mcp.tool()
+async def get_health() -> dict:
+    """Quick health check — returns ok if the server is running."""
+    async with _client() as client:
+        r = await client.get("/api/v1/health")
+        r.raise_for_status()
+        return r.json()
 
 
 @mcp.tool()
