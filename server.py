@@ -39,15 +39,22 @@ async def get_now_playing() -> dict:
 
 
 @mcp.tool()
-async def play_music(uri: str = "", zone_id: str | None = None) -> dict:
-    """Play a track or resume playback.
+async def play_music(
+    uri: str = "",
+    uris: list[str] | None = None,
+    zone_id: str | None = None,
+) -> dict:
+    """Play a track, multiple tracks, or resume playback.
 
     Args:
-        uri: Spotify/MA URI to play (e.g. from search results). Leave empty to resume.
+        uri: Single Spotify/MA URI to play (e.g. from search results). Leave empty to resume.
+        uris: List of URIs to play multiple tracks at once. Takes precedence over uri.
         zone_id: Zone ID to play on. Omit to use the currently selected zone.
     """
     body = {}
-    if uri:
+    if uris:
+        body["uris"] = uris
+    elif uri:
         body["uri"] = uri
     if zone_id:
         body["zone_id"] = zone_id
@@ -172,14 +179,22 @@ async def get_queue() -> list:
 
 
 @mcp.tool()
-async def add_to_queue(uri: str) -> dict:
-    """Add a track to the playback queue.
+async def add_to_queue(
+    uri: str | None = None, uris: list[str] | None = None
+) -> dict:
+    """Add one or more tracks to the playback queue.
 
     Args:
-        uri: The track URI to add (from search or playlist results).
+        uri: Single track URI to add (from search or playlist results).
+        uris: List of track URIs to add multiple tracks at once.
     """
+    body = {}
+    if uris:
+        body["uris"] = uris
+    elif uri:
+        body["uri"] = uri
     async with _client() as client:
-        r = await client.post("/api/v1/queue/add", json={"uri": uri})
+        r = await client.post("/api/v1/queue/add", json=body)
         r.raise_for_status()
         return r.json()
 
